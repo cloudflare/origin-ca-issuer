@@ -18,7 +18,7 @@ global:
 controller:
   image:
     repository: docker.io/cloudflare/origin-ca-issuer
-    tag: v0.15.1
+    tag: v0.15.2
     pullPolicy: Always
 
   replicaCount: 1
