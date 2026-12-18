@@ -82,6 +82,54 @@ func TestCertificateRequestReconcile(t *testing.T) {
 			},
 		},
 		{
+			// cert-manager v1.22 encodes only "digital signature" in the
+			// CSR for an ECDSA key when the Certificate has no usages.
+			name: "ECDSA request with the digital signature key usage",
+			secret: &corev1.Secret{
+				Name:      "service-key-issuer",
+				Namespace: "default",
+				Data: map[string][]byte{
+					"key": []byte("v1.0-0x00BAB10C"),
+				},
+			},
+			request: cmgen.CertificateRequest("foobar",
+				cmgen.SetCertificateRequestNamespace("default"),
+				cmgen.SetCertificateRequestDuration(&metav1.Duration{Duration: 7 * 24 * time.Hour}),
+				cmgen.SetCertificateRequestCSR(golden.Get(t, "csr-ecdsa.golden")),
+				cmgen.SetCertificateRequestIssuer(cmmeta.IssuerReference{
+					Name:  "foobar",
+					Kind:  "OriginIssuer",
+					Group: "cert-manager.k8s.cloudflare.com",
+				}),
+			),
+			issuer: &v1.OriginIssuer{
+				Name:      "foobar",
+				Namespace: "default",
+				Spec: v1.OriginIssuerSpec{
+					RequestType: v1.RequestTypeOriginECC,
+					Auth: v1.OriginIssuerAuthentication{
+						ServiceKeyRef: &v1.SecretKeySelector{
+							Name: "service-key-issuer",
+							Key:  "key",
+						},
+					},
+				},
+				Status: issuerv1alpha1.IssuerStatus{
+					Conditions: []metav1.Condition{
+						{
+							Type:   string(cmapi.IssuerConditionReady),
+							Status: metav1.ConditionTrue,
+						},
+					},
+				},
+			},
+			recorder: RecorderMust(t, "testdata/working-ecdsa"),
+			expected: signer.PEMBundle{
+				ChainPEM: golden.Get(t, "certificate.golden"),
+				CAPEM:    eccCAPEM,
+			},
+		},
+		{
 			name: "working ClusterOriginIssuer with serviceKeyRef",
 			secret: &corev1.Secret{
 				Name:      "service-key-issuer",
