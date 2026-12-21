@@ -86,59 +86,6 @@ $ kubectl get originissuer.cert-manager.k8s.cloudflare.com prod-issuer -o json |
 ]
 #+END_EXAMPLE
 
-**** Origin CA Service Key
-#+BEGIN_QUOTE
-[!WARNING]
-Support for Origin CA Service Keys [[https://developers.cloudflare.com/fundamentals/api/reference/deprecations/#2026-03-19][was deprecated]] on 2026-03-19. Users of Origin CA Issuer should migrate to using API Tokens.
-#+END_QUOTE
-
-The [[https://developers.cloudflare.com/fundamentals/api/get-started/ca-keys/][Origin CA Key]] will begin with "v1.0-" and is different from the legacy "Global API Key".
-
-#+BEGIN_SRC sh :file ./deploy/example/service-key.secret.yaml :results silent file :exports code
-kubectl create secret generic \
-    --dry-run \
-    -n default service-key \
-    --from-literal key=v1.0-FFFFFFF-FFFFFFFF -oyaml
-#+END_SRC
-
-Then create an OriginIssuer referencing the secret created above.
-
-#+BEGIN_SRC yaml :tangle ./deploy/example/service-key.issuer.yaml :comments link
-apiVersion: cert-manager.k8s.cloudflare.com/v1
-kind: OriginIssuer
-metadata:
-  name: prod-issuer
-  namespace: default
-spec:
-  requestType: OriginECC
-  auth:
-    serviceKeyRef:
-      name: service-key
-      key: key
-#+END_SRC
-
-#+BEGIN_EXAMPLE
-$ kubectl apply -f service-key.secret.yaml -f issuer.yaml
-originissuer.cert-manager.k8s.cloudflare.com/prod-issuer created
-secret/service-key created
-#+END_EXAMPLE
-
-The status conditions of the OriginIssuer resource will be updated once the Origin CA Issuer is ready.
-
-#+BEGIN_EXAMPLE
-$ kubectl get originissuer.cert-manager.k8s.cloudflare.com prod-issuer -o json | jq .status.conditions
-[
-  {
-    "lastTransitionTime": "2020-10-07T00:05:00Z",
-    "message": "Succeeded checking the issuer",
-    "reason": "Checked",
-    "observedGeneration": 1,
-    "status": "True",
-    "type": "Ready"
-  }
-]
-#+END_EXAMPLE
-
 *** Creating our first certificate
 
 We can create a cert-manager managed certificate, which will be automatically rotated by cert-manager before expiration.

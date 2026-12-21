@@ -73,9 +73,10 @@ type OriginIssuerSpec struct {
 }
 
 // OriginIssuerAuthentication defines how to authenticate with the Cloudflare API.
-// Only one of `serviceKeyRef` may be specified.
+// Only `tokenRef` may be specified.
 //
-// +kubebuilder:validation:ExactlyOneOf=serviceKeyRef;tokenRef
+// +kubebuilder:validation:XValidation:rule="has(self.tokenRef)",message="tokenRef is required"
+// +kubebuilder:validation:XValidation:rule="!has(self.serviceKeyRef)",message="serviceKeyRef support has been removed"
 type OriginIssuerAuthentication struct {
 	// ServiceKeyRef authenticates with an API Service Key (the "Origin CA Key").
 	// Deprecated: 2026-03-19.

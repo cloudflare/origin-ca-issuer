@@ -84,10 +84,10 @@ spec:
                     type: object
                 type: object
                 x-kubernetes-validations:
-                - message: exactly one of the fields in [serviceKeyRef tokenRef] must
-                    be set
-                  rule: (has(self.serviceKeyRef)?1:0)+(has(self.tokenRef)?1:0) ==
-                    1
+                - message: tokenRef is required
+                  rule: has(self.tokenRef)
+                - message: serviceKeyRef support has been removed
+                  rule: '!has(self.serviceKeyRef)'
               requestType:
                 description: RequestType is the signature algorithm Cloudflare should
                   use to sign the certificate.

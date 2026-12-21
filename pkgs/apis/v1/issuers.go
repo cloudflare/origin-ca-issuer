@@ -58,8 +58,6 @@ func (iss *ClusterOriginIssuer) GetRequestType() RequestType {
 
 func (a OriginIssuerAuthentication) GetSecretKeySelector() *SecretKeySelector {
 	switch {
-	case a.ServiceKeyRef != nil:
-		return a.ServiceKeyRef
 	case a.TokenRef != nil:
 		return a.TokenRef
 	}
