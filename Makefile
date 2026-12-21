@@ -23,8 +23,8 @@ ifeq (${KERNEL},Linux)
 	CFLAGS ?= -O2 -pipe -fno-plt
 	CXXFLAGS ?= -O2 -pipe -fno-plt
 	LDFLAGS ?= -Wl,-O1,-sort-common,-as-needed,-z,relro,-z,now
-	GO_LDFLAGS ?= -linkmode=external
-	GOFLAGS ?= -buildmode=pie
+	GO_LDFLAGS ?= -linkmode=external -linkmode external -extldflags '-static-pie -Wl,--fatal-warnings'
+	GOFLAGS ?= -buildmode=pie -tags osusergo,netgo
 endif
 
 GO_LDFLAGS += -w -s
