@@ -197,7 +197,7 @@ func TestCertificateRequestReconcile(t *testing.T) {
 				},
 			},
 			recorder: RecorderMust(t, "testdata/database-failure"),
-			error:    &cfapi.APIError{Code: 1100},
+			error:    &cfapi.APIError{},
 		},
 	}
 
@@ -221,7 +221,7 @@ func TestCertificateRequestReconcile(t *testing.T) {
 			bundle, err := s.Sign(t.Context(), signer.CertificateRequestObjectFromCertificateRequest(tt.request), tt.issuer)
 
 			if err != nil {
-				assert.ErrorIs(t, err, tt.error)
+				assert.ErrorType(t, err, tt.error)
 			} else {
 				assert.NilError(t, err)
 			}
@@ -232,7 +232,7 @@ func TestCertificateRequestReconcile(t *testing.T) {
 }
 
 func TestClosest(t *testing.T) {
-	index := func(x int, s []int) int {
+	index := func(x float64, s []float64) int {
 		for i, n := range s {
 			if x == n {
 				return i
@@ -242,9 +242,9 @@ func TestClosest(t *testing.T) {
 		return -1
 	}
 
-	f := func(x int) bool {
+	f := func(x float64) bool {
 		d := closest(x, allowedValidity)
-		return index(d, allowedValidity) >= 0
+		return index(float64(d), allowedValidity) >= 0
 	}
 
 	err := quick.Check(f, nil)
@@ -261,7 +261,19 @@ func RecorderMust(t *testing.T, name string) *recorder.Recorder {
 			return nil
 		}, recorder.BeforeSaveHook),
 		recorder.WithSkipRequestLatency(true),
-		recorder.WithMatcher(cassette.NewDefaultMatcher(cassette.WithIgnoreUserAgent())),
+		recorder.WithMatcher(cassette.NewDefaultMatcher(
+			cassette.WithIgnoreUserAgent(),
+			cassette.WithIgnoreHeaders(
+				"X-Stainless-Arch",
+				"X-Stainless-Lang",
+				"X-Stainless-Os",
+				"X-Stainless-Package-Version",
+				"X-Stainless-Retry-Count",
+				"X-Stainless-Runtime",
+				"X-Stainless-Runtime-Version",
+			),
+		),
+		),
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -119,22 +119,20 @@ func (s *Signer) Sign(ctx context.Context, req signer.CertificateRequestObject, 
 
 	var client *cfapi.Client
 	switch iss.GetAuth().GetType() {
-	case v1.AuthTypeServiceKey:
-		client = s.Builder.Clone().WithServiceKey(token).Build()
 	case v1.AuthTypeAPIToken:
 		client = s.Builder.Clone().WithToken(token).Build()
 	default:
 		return signer.PEMBundle{}, signer.IssuerError{Err: errNoAuthMethods}
 	}
 
-	var reqType string
+	var reqType cfapi.CertificateRequestType
 	var caPEM []byte
 	switch iss.GetRequestType() {
 	case v1.RequestTypeOriginECC:
-		reqType = "origin-ecc"
+		reqType = cfapi.CertificateRequestTypeOriginECC
 		caPEM = eccCAPEM
 	case v1.RequestTypeOriginRSA:
-		reqType = "origin-rsa"
+		reqType = cfapi.CertificateRequestTypeOriginRSA
 		caPEM = rsaCAPEM
 	}
 
@@ -145,7 +143,7 @@ func (s *Signer) Sign(ctx context.Context, req signer.CertificateRequestObject, 
 
 	resp, err := client.Sign(ctx, &cfapi.SignRequest{
 		Hostnames: template.DNSNames,
-		Validity:  closest(int(details.Duration.Hours()/24), allowedValidity),
+		Validity:  closest(details.Duration.Hours()/24, allowedValidity),
 		Type:      reqType,
 		CSR:       string(details.CSR),
 	})
@@ -159,9 +157,9 @@ func (s *Signer) Sign(ctx context.Context, req signer.CertificateRequestObject, 
 	}, nil
 }
 
-var allowedValidity = []int{7, 30, 90, 365, 730, 1095, 5475}
+var allowedValidity = []float64{7, 30, 90, 365, 730, 1095, 5475}
 
-func closest(of int, valid []int) int {
+func closest(of float64, valid []float64) cfapi.RequestValidity {
 	min := math.MaxFloat64
 	closest := of
 
@@ -174,7 +172,7 @@ func closest(of int, valid []int) int {
 		}
 	}
 
-	return closest
+	return cfapi.RequestValidity(closest)
 }
 
 func mustReadFile(filename string, filesystem fs.FS) []byte {
