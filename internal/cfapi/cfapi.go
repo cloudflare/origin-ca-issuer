@@ -150,6 +150,10 @@ func (c *Client) Sign(ctx context.Context, req *SignRequest) (*SignResponse, err
 	}
 
 	if !api.Success {
+		if len(api.Errors) == 0 {
+			return nil, &APIError{Message: "unsuccessful response without errors: " + resp.Status, RayID: rayID}
+		}
+
 		err := &api.Errors[0]
 		err.RayID = rayID
 		return nil, err

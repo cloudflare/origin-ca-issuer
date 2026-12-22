@@ -116,6 +116,17 @@ func TestSign(t *testing.T) {
 			error:     "Cloudflare API Error code=9001 message=Over Nine Thousand! ray_id=0123456789abcdef-ABC",
 			errorType: &APIError{Code: 9001},
 		},
+		{
+			name: "API failure without errors",
+			handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Add("cf-ray", "0123456789abcdef-ABC")
+				w.WriteHeader(http.StatusBadGateway)
+				fmt.Fprintln(w, `{"success": false, "errors": []}`)
+			}),
+			response:  nil,
+			error:     "Cloudflare API Error code=0 message=unsuccessful response without errors: 502 Bad Gateway ray_id=0123456789abcdef-ABC",
+			errorType: &APIError{},
+		},
 	}
 
 	for _, tt := range tests {
