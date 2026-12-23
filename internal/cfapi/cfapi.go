@@ -1,17 +1,15 @@
 package cfapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"time"
 
+	"github.com/cloudflare/cloudflare-go/v7/option"
+	"github.com/cloudflare/cloudflare-go/v7/origin_ca_certificates"
+	"github.com/cloudflare/cloudflare-go/v7/ssl"
 	"github.com/cloudflare/origin-ca-issuer/internal/version"
-	"github.com/go-logr/logr"
 )
 
 type Interface interface {
@@ -19,179 +17,106 @@ type Interface interface {
 }
 
 type Client struct {
-	serviceKey []byte
-	token      []byte
-	client     *http.Client
-	endpoint   string
+	service *origin_ca_certificates.OriginCACertificateService
+	options []option.RequestOption
 }
 
 func New(options ...Options) *Client {
 	c := &Client{
-		client:   http.DefaultClient,
-		endpoint: "https://api.cloudflare.com/client/v4/certificates",
+		options: []option.RequestOption{
+			option.WithHeader("user-agent", "origin-ca-issuer/"+version.Version()),
+			option.WithEnvironmentProduction(),
+		},
 	}
 
 	for _, opt := range options {
 		opt(c)
 	}
 
+	c.service = origin_ca_certificates.NewOriginCACertificateService(c.options...)
+
 	return c
 }
 
-type Options func(c *Client)
+type CertificateRequestType = origin_ca_certificates.CertificateRequestType
 
-func WithServiceKey(key []byte) Options {
-	return func(c *Client) {
-		c.serviceKey = key
-	}
-}
+const (
+	CertificateRequestTypeOriginRSA = origin_ca_certificates.CertificateRequestTypeOriginRSA
+	CertificateRequestTypeOriginECC = origin_ca_certificates.CertificateRequestTypeOriginECC
+)
+
+type RequestValidity = ssl.RequestValidity
+
+const (
+	RequestValidity7    = ssl.RequestValidity7
+	RequestValidity30   = ssl.RequestValidity30
+	RequestValidity90   = ssl.RequestValidity90
+	RequestValidity365  = ssl.RequestValidity365
+	RequestValidity730  = ssl.RequestValidity730
+	RequestValidity1095 = ssl.RequestValidity1095
+	RequestValidity5475 = ssl.RequestValidity5475
+)
+
+type Options func(c *Client)
 
 func WithToken(token []byte) Options {
 	return func(c *Client) {
-		c.token = token
+		c.options = append(c.options, option.WithAPIToken(string(token)))
 	}
 }
 
 func WithClient(client *http.Client) Options {
 	return func(c *Client) {
-		c.client = client
+		c.options = append(c.options, option.WithHTTPClient(client))
 	}
-}
-
-func WithEndpoint(endpoint string) (Options, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil {
-		return nil, err
-	}
-
-	u.Path = "/client/v4/certificates"
-
-	return func(c *Client) {
-		c.endpoint = u.String()
-	}, nil
 }
 
 type SignRequest struct {
-	Hostnames []string `json:"hostnames"`
-	Validity  int      `json:"requested_validity"`
-	Type      string   `json:"request_type"`
-	CSR       string   `json:"csr"`
+	Hostnames []string
+	Validity  RequestValidity
+	Type      CertificateRequestType
+	CSR       string
 }
 
 type SignResponse struct {
-	Id          string    `json:"id"`
-	Certificate string    `json:"certificate"`
-	Hostnames   []string  `json:"hostnames"`
-	Expiration  time.Time `json:"expires_on"`
-	Type        string    `json:"request_type"`
-	Validity    int       `json:"requested_validity"`
-	CSR         string    `json:"csr"`
-}
-
-type APIResponse struct {
-	Success  bool           `json:"success"`
-	Errors   []APIError     `json:"errors"`
-	Messages []APIError     `json:"messages"`
-	Result   jsontext.Value `json:"result"`
+	Certificate string
 }
 
 type APIError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	RayID   string `json:"-"`
+	Err   error
+	RayID string
 }
 
 func (a *APIError) Error() string {
-	return fmt.Sprintf("Cloudflare API Error code=%d message=%s ray_id=%s", a.Code, a.Message, a.RayID)
+	return fmt.Sprintf("Cloudflare API Error ray_id=%s: %v", a.RayID, a.Err)
 }
 
-func (a *APIError) Is(target error) bool {
-	switch t := target.(type) {
-	case *APIError:
-		return t.Code == a.Code
-	default:
-		return false
-	}
+func (a *APIError) Unwrap() error {
+	return a.Err
 }
 
 func (c *Client) Sign(ctx context.Context, req *SignRequest) (*SignResponse, error) {
-	log := logr.FromContextAsSlogLogger(ctx)
+	body := origin_ca_certificates.OriginCACertificateNewParams{}
+	body.Csr.Value, body.Csr.Present = req.CSR, true
+	body.Hostnames.Value, body.Hostnames.Present = req.Hostnames, true
+	body.RequestType.Value, body.RequestType.Present = req.Type, true
+	body.RequestedValidity.Value, body.RequestedValidity.Present = req.Validity, true
 
-	p, err := json.Marshal(req)
+	res, err := c.service.New(ctx, body)
+	apierror, ok := errors.AsType[*origin_ca_certificates.Error](err)
 	if err != nil {
+		if ok {
+			return nil, &APIError{
+				Err:   err,
+				RayID: apierror.Response.Header.Get("cf-ray"),
+			}
+		}
 		return nil, err
 	}
 
-	r, err := http.NewRequestWithContext(ctx, "POST", c.endpoint, bytes.NewBuffer(p))
-	if err != nil {
-		return nil, err
+	sr := &SignResponse{
+		Certificate: res.Certificate,
 	}
 
-	r.Header.Add("User-Agent", "origin-ca-issuer/"+version.Version())
-
-	if c.serviceKey != nil {
-		r.Header.Add("X-Auth-User-Service-Key", string(c.serviceKey))
-	}
-	if c.token != nil {
-		r.Header.Add("Authorization", "Bearer "+string(c.token))
-	}
-
-	resp, err := c.client.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	rayID := resp.Header.Get("CF-Ray")
-
-	api := APIResponse{}
-	if err := json.UnmarshalRead(resp.Body, &api); err != nil {
-		return nil, err
-	}
-
-	if !api.Success {
-		err := &api.Errors[0]
-		err.RayID = rayID
-		return nil, err
-	}
-
-	for _, msg := range api.Messages {
-		log.InfoContext(ctx, msg.Message)
-	}
-
-	signResp := SignResponse{}
-	if err := json.Unmarshal(api.Result, &signResp); err != nil {
-		return nil, err
-	}
-
-	return &signResp, nil
-}
-
-// adapted from http://choly.ca/post/go-json-marshalling/
-func (r *SignResponse) UnmarshalJSON(p []byte) error {
-	type resp SignResponse
-
-	tmp := &struct {
-		Expiration string `json:"expires_on"`
-		*resp
-	}{
-		resp: (*resp)(r),
-	}
-
-	if err := json.Unmarshal(p, &tmp); err != nil {
-		return err
-	}
-
-	var err error
-	r.Expiration, err = time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", tmp.Expiration)
-
-	if err != nil {
-		r.Expiration, err = time.Parse(time.RFC3339, tmp.Expiration)
-	}
-
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return sr, nil
 }

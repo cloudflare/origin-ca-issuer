@@ -14,11 +14,6 @@ func NewBuilder() *Builder {
 	return &Builder{}
 }
 
-func (b *Builder) WithServiceKey(key []byte) *Builder {
-	b.serviceKey = key
-	return b
-}
-
 func (b *Builder) WithToken(token []byte) *Builder {
 	b.token = token
 	return b
@@ -38,8 +33,6 @@ func (b *Builder) Clone() *Builder {
 
 func (b *Builder) Build() *Client {
 	switch {
-	case b.serviceKey != nil:
-		return New(WithServiceKey(b.serviceKey), WithClient(b.hc))
 	case b.token != nil:
 		return New(WithToken(b.token), WithClient(b.hc))
 	default:
